@@ -43,13 +43,14 @@ fi
 
 # All firmwares keep the NVS partition layout and settings keys, so flashing another one's update file keeps the
 # settings. The Matter names stay as they were.
+# The files carry the version they were built with (same rule as CMakeLists.txt: ODELIC_VERSION, else version.txt).
+version=${ODELIC_VERSION:-$(head -n 1 version.txt)}
 if [ "$flavor" = matter ]; then
   build=$PWD/build/$board
-  name=odelic-matter-$board
 else
   build=$PWD/build/$board-$flavor
-  name=odelic-$flavor-$board
 fi
+name=odelic-$flavor-$version-$board
 project=odelic_$flavor
 dist=$PWD/dist
 mkdir -p "$build"

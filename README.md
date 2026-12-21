@@ -164,7 +164,7 @@ In a new terminal, run both `export.sh` scripts again before building. The MQTT 
 esp-matter. The Zigbee build downloads `espressif/esp-zigbee-lib` 2.x through the component manager.
 
 ### Results
-Every build method puts its files in `dist/` (`<name>` is `odelic-<flavor>-<board>`):
+Every build method puts its files in `dist/` (`<name>` is `odelic-<flavor>-<version>-<board>`, for example `odelic-matter-0.1.0-xiao_esp32c5`):
 
 | File | Use |
 |---|---|

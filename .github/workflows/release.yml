@@ -188,8 +188,8 @@ jobs:
             echo
             echo "### Flashing"
             echo
-            echo "Each board and firmware has \`odelic-<firmware>-<board>.bin\` (first install, written at \`0x0\`; it also"
-            echo "erases the saved settings) and \`odelic-<firmware>-<board>-update.bin\` (an update, written at \`0x20000\`; it"
+            echo "Each board and firmware has \`odelic-<firmware>-<version>-<board>.bin\` (first install, written at \`0x0\`; it also"
+            echo "erases the saved settings) and \`odelic-<firmware>-<version>-<board>-update.bin\` (an update, written at \`0x20000\`; it"
             echo "keeps the settings). \`SHA256SUMS\` lists the checksums. The README explains how to flash and set up."
           } > release-body.md
           (cd dist && sha256sum odelic-* > SHA256SUMS)
