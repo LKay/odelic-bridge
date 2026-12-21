@@ -16,7 +16,8 @@ PYTHON  ?= python3
 MODE    ?= setup
 
 CHIP = $(if $(findstring c6,$(BOARD)),esp32c6,esp32c5)
-NAME = dist/odelic-$(FLAVOR)-$(BOARD)
+VERSION = $(or $(ODELIC_VERSION),$(shell head -n 1 version.txt))
+NAME = dist/odelic-$(FLAVOR)-$(VERSION)-$(BOARD)
 ESPTOOL = uvx esptool --chip $(CHIP) $(if $(PORT),--port $(PORT))
 
 .DEFAULT_GOAL := help

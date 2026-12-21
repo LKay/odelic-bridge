@@ -164,7 +164,7 @@ In a new terminal, run both `export.sh` scripts again before building. The MQTT 
 esp-matter. The Zigbee build downloads `espressif/esp-zigbee-lib` 2.x through the component manager.
 
 ### Results
-Every build method puts its files in `dist/` (`<name>` is `odelic-<flavor>-<board>`):
+Every build method puts its files in `dist/` (`<name>` is `odelic-<flavor>-<version>-<board>`, for example `odelic-matter-0.1.0-xiao_esp32c5`):
 
 | File | Use |
 |---|---|
@@ -275,10 +275,11 @@ returns to normal mode after 10 minutes.
 
 - **What the hub sees:** one Matter colour temperature light (vendor name `ODELIC`, product name `Matter Bridge`). The
   fixtures are not exposed one by one.
-- **The pairing window.** Matter accepts a new hub only while this window is open. It opens by itself when an unpaired
-  device boots (10 minutes, the LED blinks slowly) and never when the device already has a hub. Later, or if it timed
-  out, press **Start pairing** or hold BOOT for 3-8 seconds. Light control pauses while it is open.
-- **More hubs.** Allow pairing again, or use the first hub's "share device" function. Home Assistant is such a second
+- **The pairing window** is always open: the device opens it again whenever it closes, and the web page always shows
+  the QR code and the code. The LED blinks slowly until the first hub is paired and stays off after that. Before a hub
+  is paired the device advertises over Bluetooth; once it has one, the window is on the network only and Bluetooth
+  belongs to the fixtures. Light control pauses while a hub is pairing.
+- **More hubs.** Scan the same QR code, or use the first hub's "share device" function. Home Assistant is such a second
   hub when you pair with the phone app first: the app commissions the device, then opens a window for the Matter
   Server.
 - **The pairing code** is generated on first boot and kept across restarts, reflashing without erase and removal from
@@ -394,7 +395,7 @@ Press **after** the device has started (holding it during reset enters the ROM d
 | Action | Result |
 |---|---|
 | 7 quick clicks, LED flashes 7 times | Matter: new pairing code and QR code, every hub forgotten, restart. Zigbee: the Zigbee network forgotten, restart. MQTT: broker address, credentials and certificates cleared, restart. Wi-Fi, lighting ID and fixtures are kept |
-| Hold 3-8 s, release | Matter: start pairing (10 minutes, LED blinks slowly until paired or timed out); hubs stay connected. Zigbee: search for a network to join (10 minutes, same LED). Setup mode and MQTT: open the setup hotspot, keeping all settings |
+| Hold 3-8 s, release | Zigbee: search for a network to join (10 minutes, the LED blinks slowly). Matter, setup mode and MQTT: open the setup hotspot, keeping all settings (Matter pairing needs no button: it is always on) |
 | Hold 10 s, LED blinks slowly 3 times | factory reset of every firmware: everything erased (Wi-Fi, fixtures, MQTT, Matter, Zigbee network), restart into setup mode |
 
 Other durations do nothing. After a reset, remove the old device from your hub. After a factory reset, let go of the

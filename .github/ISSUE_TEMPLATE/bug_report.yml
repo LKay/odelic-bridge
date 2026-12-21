@@ -1,0 +1,62 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste Wi-Fi or MQTT passwords, your lighting ID, flash backups or captures. Blank them in logs and screenshots.
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Firmware
+      options: [Matter, Zigbee, MQTT]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: Shown at the top of the device's web page, for example 0.1.0.
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      description: For example XIAO ESP32-C5, ESP32-C6-DevKitC-1.
+    validations:
+      required: true
+  - type: input
+    id: hub
+    attributes:
+      label: Hub and network
+      description: Matter hub and Thread border router, Zigbee coordinator, or MQTT broker, with versions.
+  - type: input
+    id: fixtures
+    attributes:
+      label: Fixtures
+      description: How many, and which model if you know it.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include whether the stock remote or another controller was involved.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      description: Serial monitor output (`make monitor PORT=<port>`) around the problem, with secrets removed.
+      render: text

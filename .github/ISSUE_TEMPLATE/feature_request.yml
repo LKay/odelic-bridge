@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a change or an addition
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The situation you are in, not the solution.
+    validations:
+      required: true
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: Firmware
+      multiple: true
+      options: [Matter, Zigbee, MQTT, All of them]
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: How you would like it to work, and anything you tried.

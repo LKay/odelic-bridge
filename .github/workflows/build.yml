@@ -176,8 +176,14 @@ jobs:
           docker build --progress=plain -f docker/Dockerfile --build-arg "BUILDER_IMAGE=$BUILDER_IMAGE" \
             --build-arg "BOARD=$BOARD" --build-arg "OPTIONS=FLAVOR=$FLAVOR" --build-arg "VERSION=$VERSION" \
             --output dist .
+      # The files are named odelic-<flavor>-<version>-<board>*; the version is the input, or version.txt without one.
+      - name: Firmware version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "version=${VERSION:-$(head -n 1 version.txt)}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: odelic-${{ matrix.flavor }}-${{ matrix.board }}
-          path: dist/odelic-${{ matrix.flavor }}-${{ matrix.board }}*
+          name: odelic-${{ matrix.flavor }}-${{ steps.version.outputs.version }}-${{ matrix.board }}
+          path: dist/odelic-${{ matrix.flavor }}-${{ steps.version.outputs.version }}-${{ matrix.board }}*
           if-no-files-found: error

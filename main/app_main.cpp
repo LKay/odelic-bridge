@@ -50,14 +50,12 @@ static void start_over() {
   esp_restart();
 }
 
-// The firmware has a pairing function and it is running (not in setup mode).
+// A button hold starts pairing (only Zigbee has that; Matter pairing is always on) instead of opening the hotspot.
 static bool pairing_running() {
-#if defined(ODELIC_MQTT)
-  return false;
-#elif defined(ODELIC_ZIGBEE)
+#ifdef ODELIC_ZIGBEE
   return zigbee_bridge_running();
 #else
-  return matter_bridge_running();
+  return false;
 #endif
 }
 
@@ -118,14 +116,6 @@ static void button_task(void *) {
       if (zigbee_bridge_running()) {
         ESP_LOGW(TAG, "button: looking for a Zigbee network");
         zigbee_bridge_open_pairing_window();
-        continue;
-      }
-#elif !defined(ODELIC_MQTT)
-      // Matter: a 3-8 s hold starts pairing (the LED blinks slowly until it is over) and keeps the hubs and settings.
-      // The setup hotspot stays reachable from the page and, before Wi-Fi is set up, from this same hold.
-      if (matter_bridge_running()) {
-        ESP_LOGW(TAG, "button: pairing mode");
-        matter_bridge_open_pairing_window();
         continue;
       }
 #endif
