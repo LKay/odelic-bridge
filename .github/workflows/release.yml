@@ -172,7 +172,10 @@ jobs:
             git add CHANGELOG.md
           fi
           git add version.txt
-          git commit -m "chore(release): $TAG"
+          # [skip ci] keeps this push from starting ci on main: the release commit only changes version.txt and
+          # CHANGELOG.md, and the firmware was just built from its parent. (Pushes with the workflow token start no
+          # workflow anyway; the marker also holds if the token is ever replaced by a personal or app token.)
+          git commit -m "chore(release): $TAG [skip ci]"
       - name: Tag and push
         run: |
           git tag -a "$TAG" -m "$TAG"

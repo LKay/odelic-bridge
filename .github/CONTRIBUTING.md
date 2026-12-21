@@ -154,7 +154,7 @@ rules against a scratch repository.
 1. *prepare*: decides the version and writes the release notes (the changelog entry of this release).
 2. *build*: the same checks and builds as `ci`, for every XIAO board and firmware, with that version built in.
 3. *publish*: only if every build passed. It commits `version.txt` and, for a final release, the new `CHANGELOG.md`
-   entry (`chore(release): vX.Y.Z`), tags that commit `vX.Y.Z`, pushes both to `main` in one step, and creates the
+   entry (`chore(release): vX.Y.Z [skip ci]`; the marker stops `ci` from building `main` again), tags that commit `vX.Y.Z`, pushes both to `main` in one step, and creates the
    GitHub release with every file from `dist/` for the XIAO boards (`<name>.bin`, `<name>-update.bin`, bootloader,
    partition table, flasher arguments) and a `SHA256SUMS` file. The release notes are the changelog entry.
 
