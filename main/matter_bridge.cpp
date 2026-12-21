@@ -35,13 +35,20 @@ static uint16_t s_light_endpoint;
 static odelic::GroupTracker<MAX_FIXTURES> s_group;
 static std::atomic<bool> s_accept{false};
 static std::atomic<bool> s_running{false};
+// Pairing is always on: the pairing window is opened again whenever it closes, so a hub can always share the device.
 // Same as CONFIG_CHIP_DISCOVERY_TIMEOUT_SECS (config/sdkconfig.matter.defaults), the window that opens on its own for
 // an unpaired device. Matter requires at least 180 s. Chosen policy: enough for a phone to find the device and pair.
 static constexpr uint32_t PAIRING_WINDOW_S = 600;
 static constexpr uint32_t STARTUP_PAIRING_DELAY_MS = 5000;  // chosen: the stored hubs are loaded after about 2 s
-static bool matter_bridge_open_pairing_window_locked();     // the caller holds the Matter stack lock
-// When the open window ends, for the countdown on the web page; 0 = no window known to be open.
-static std::atomic<int64_t> s_window_end_us{0};
+static constexpr uint32_t KEEP_PAIRING_PERIOD_MS = 5000;    // chosen: how often the window and the LED are checked
+static constexpr uint32_t KEEP_PAIRING_KICK_MS = 1000;      // chosen: the check after a pairing ended
+// A phone's Bluetooth link or a pairing session is taken as stuck after this long without an end event. Chosen policy:
+// pairing takes well under a minute; a session that was dropped silently must not keep the fixtures locked out.
+static constexpr int64_t PAIRING_STALE_US = 180LL * 1000000;
+// A phone is connected over Bluetooth / a pairing session (PASE) is running. The SDK closes the pairing window as soon
+// as the session starts, so a closed window alone does not mean pairing has ended.
+static std::atomic<bool> s_ble_connected{false}, s_session_active{false};
+static std::atomic<int64_t> s_pairing_since_us{0};
 
 // A command on the proxy light goes to every configured fixture.
 static esp_err_t attribute_cb(attribute::callback_type_t type, uint16_t endpoint_id, uint32_t cluster_id,
@@ -101,16 +108,19 @@ static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status
            esp_matter_uint16(odelic::protocol::step_to_mireds(group.status.color)));
 }
 
-// Bluetooth belongs to Matter until the device is commissioned and the window is closed; after that to the fixtures.
+static bool pairing_in_progress() {
+  return (s_ble_connected || s_session_active) && esp_timer_get_time() - s_pairing_since_us < PAIRING_STALE_US;
+}
+
+// Bluetooth belongs to Matter until the device has a hub, and while a phone is pairing; otherwise to the fixtures. A
+// device with a hub keeps its always-on window on the network only (see keep_pairing_on), so it needs no Bluetooth.
 static void update_ble_permission() {
-  auto &server = chip::Server::GetInstance();
-  odelic::ble_set_allowed(server.GetFabricTable().FabricCount() > 0 &&
-                          !server.GetCommissioningWindowManager().IsCommissioningWindowOpen());
+  odelic::ble_set_allowed(chip::Server::GetInstance().GetFabricTable().FabricCount() > 0 && !pairing_in_progress());
 }
 
 // Pairing progress, shown on the web page (see matter_bridge_status). Each message also logs the free heap, because
 // memory is what pairing failed on before.
-static std::atomic<const char *> s_message{"Pairing is off."};
+static std::atomic<const char *> s_message{"Waiting for a hub: scan the QR code."};
 static void progress(const char *message) {
   s_message = message;
   ESP_LOGI(TAG, "pairing: %s (free heap %u, lowest %u)", message, static_cast<unsigned>(esp_get_free_heap_size()),
@@ -170,23 +180,45 @@ static void start_address_sync() {
   ESP_ERROR_CHECK(esp_timer_start_periodic(timer, ADDRESS_SYNC_PERIOD_US));
 }
 
-// A phone is connected over Bluetooth / a pairing session (PASE) is running. The SDK closes the pairing window as soon
-// as the session starts, so a closed window alone does not mean pairing has ended.
-static std::atomic<bool> s_ble_connected{false}, s_session_active{false};
+// Runs in the Matter stack, every KEEP_PAIRING_PERIOD_MS and shortly after a pairing ended. It keeps the pairing window
+// open, and the LED blinking while no hub is paired. Bluetooth is advertised only while there is no hub: with one,
+// Bluetooth belongs to the fixtures and the window is reachable over the network alone.
+static void keep_pairing_on(chip::System::Layer *, void *) {
+  auto &server = chip::Server::GetInstance();
+  const bool paired = server.GetFabricTable().FabricCount() > 0;
+  if (!pairing_in_progress()) {
+    s_ble_connected = false;
+    s_session_active = false;
+    auto &window = server.GetCommissioningWindowManager();
+    if (!window.IsCommissioningWindowOpen()) {
+      const auto advertise = paired ? chip::CommissioningWindowAdvertisement::kDnssdOnly
+                                    : chip::CommissioningWindowAdvertisement::kAllSupported;
+      if (window.OpenBasicCommissioningWindow(chip::System::Clock::Seconds32(PAIRING_WINDOW_S), advertise) !=
+          CHIP_NO_ERROR)
+        ESP_LOGW(TAG, "the pairing window could not be opened, retrying");
+    }
+  }
+  if (paired)
+    led_blink_off();
+  else
+    led_blink_setup();
+  update_ble_permission();
+  chip::DeviceLayer::SystemLayer().StartTimer(chip::System::Clock::Milliseconds32(KEEP_PAIRING_PERIOD_MS),
+                                              keep_pairing_on, nullptr);
+}
+
+static void keep_pairing_on_soon() {
+  auto &layer = chip::DeviceLayer::SystemLayer();
+  layer.CancelTimer(keep_pairing_on, nullptr);
+  layer.StartTimer(chip::System::Clock::Milliseconds32(KEEP_PAIRING_KICK_MS), keep_pairing_on, nullptr);
+}
 
 static void commissioning_ended() {
-  // The countdown on the page runs for the whole pairing, not just while the window is open; it stops when both are
-  // over.
-  if (!chip::Server::GetInstance().GetCommissioningWindowManager().IsCommissioningWindowOpen())
-    s_window_end_us = 0;
-  // The LED blinks slowly while pairing is on, from the window opening until it is over.
-  if (!chip::Server::GetInstance().GetCommissioningWindowManager().IsCommissioningWindowOpen()) {
-    led_blink_off();
-    esp_coex_preference_set(ESP_COEX_PREFER_BALANCE);
-  }
   s_session_active = false;
   s_ble_connected = false;
-  update_ble_permission();
+  if (chip::Server::GetInstance().GetFabricTable().FabricCount() > 0)
+    esp_coex_preference_set(ESP_COEX_PREFER_BALANCE);
+  keep_pairing_on_soon();
 }
 
 // Set when a hub completed pairing, until the next pairing starts: the phone's Bluetooth link closes right after it,
@@ -197,23 +229,25 @@ static void event_cb(const ChipDeviceEvent *event, intptr_t) {
   using namespace chip::DeviceLayer;
   switch (event->Type) {
     case DeviceEventType::kCommissioningWindowOpened:
-      s_just_paired = false;
-      led_blink_setup();
-      // Radio priority to Bluetooth while pairing: the phone's link was seen dropping with a timeout within a second of
-      // connecting, with Wi-Fi active and before any pairing step. Wi-Fi stays on; it just yields in a conflict.
-      esp_coex_preference_set(ESP_COEX_PREFER_BT);
-      s_window_end_us = esp_timer_get_time() + static_cast<int64_t>(PAIRING_WINDOW_S) * 1000000;
-      odelic::ble_set_allowed(false);
-      progress("Waiting for your phone: scan the QR code.");
+      // Only a device without a hub pairs over Bluetooth. Radio priority to Bluetooth then: the phone's link was seen
+      // dropping with a timeout within a second of connecting, with Wi-Fi active and before any pairing step. Wi-Fi
+      // stays on; it just yields in a conflict.
+      if (chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
+        s_just_paired = false;
+        esp_coex_preference_set(ESP_COEX_PREFER_BT);
+        progress("Waiting for a hub: scan the QR code.");
+      }
       break;
     case DeviceEventType::kCHIPoBLEConnectionEstablished:
       s_ble_connected = true;
+      s_pairing_since_us = esp_timer_get_time();
       s_just_paired = false;
       odelic::ble_set_allowed(false);
       progress("Phone connected over Bluetooth.");
       break;
     case DeviceEventType::kCommissioningSessionStarted:
       s_session_active = true;
+      s_pairing_since_us = esp_timer_get_time();
       odelic::ble_set_allowed(false);
       progress("Secure session started, exchanging certificates.");
       break;
@@ -226,18 +260,14 @@ static void event_cb(const ChipDeviceEvent *event, intptr_t) {
       // A phone that connected and left without pairing. After a started session the controller usually
       // continues over Thread.
       if (!s_session_active && !s_just_paired) {
-        const bool still_open = chip::Server::GetInstance().GetCommissioningWindowManager().IsCommissioningWindowOpen();
-        progress(still_open ? "Waiting for your phone: scan the QR code."
-                            : "Phone disconnected before pairing finished.");
+        progress("Phone disconnected before pairing finished. Pairing is still on.");
         commissioning_ended();
       }
       break;
     case DeviceEventType::kCommissioningWindowClosed:
-      // The SDK closes the window when a phone's session starts; the pairing, and its countdown, carry on.
-      if (!s_session_active && !s_ble_connected) {
-        progress("Pairing is off.");
-        commissioning_ended();
-      }
+      // The SDK closes the window when a phone's session starts; that pairing carries on. Otherwise open it again.
+      if (!s_session_active && !s_ble_connected)
+        keep_pairing_on_soon();
       break;
     case DeviceEventType::kCommissioningComplete:
       s_just_paired = true;
@@ -250,7 +280,7 @@ static void event_cb(const ChipDeviceEvent *event, intptr_t) {
       if (chip::Server::GetInstance().GetFabricTable().FabricCount() > 0)
         progress("Paired. A later pairing session timed out; the hub keeps control.");
       else
-        progress("Pairing failed: the hub did not finish in time. Start pairing and try again.");
+        progress("Pairing failed: the hub did not finish in time. Try again.");
       commissioning_ended();
       break;
     case DeviceEventType::kFabricRemoved:
@@ -363,16 +393,10 @@ void matter_bridge_run() {
   s_running = true;
   lock::ScopedChipStackLock lock(portMAX_DELAY);
   update_ble_permission();
-  // A device without hubs starts in pairing mode; once it has a hub it stays quiet until Start pairing is pressed. The
-  // stored hubs are loaded a moment after start, and "no hubs" must not be read before that (ServerReady is no use: it
-  // waits for the network).
-  chip::DeviceLayer::SystemLayer().StartTimer(
-      chip::System::Clock::Milliseconds32(STARTUP_PAIRING_DELAY_MS),
-      [](chip::System::Layer *, void *) {
-        if (chip::Server::GetInstance().GetFabricTable().FabricCount() == 0)
-          matter_bridge_open_pairing_window_locked();
-      },
-      nullptr);
+  // The stored hubs are loaded a moment after start, and "no hubs" must not be read before that (ServerReady is no use:
+  // it waits for the network).
+  chip::DeviceLayer::SystemLayer().StartTimer(chip::System::Clock::Milliseconds32(STARTUP_PAIRING_DELAY_MS),
+                                              keep_pairing_on, nullptr);
 }
 
 void matter_bridge_factory_reset() { esp_matter::factory_reset(); }
@@ -404,43 +428,6 @@ MatterStatus matter_bridge_status() {
   auto &server = chip::Server::GetInstance();
   status.running = true;
   status.fabrics = server.GetFabricTable().FabricCount();
-  status.window_open = server.GetCommissioningWindowManager().IsCommissioningWindowOpen();
-  const int64_t left_us = s_window_end_us - esp_timer_get_time();
-  status.active = status.window_open || s_ble_connected || s_session_active;
-  status.window_left_s = status.active && left_us > 0 ? static_cast<unsigned>(left_us / 1000000) : 0;
   status.message = s_message;
   return status;
-}
-
-// Always advertise over Bluetooth as well as DNS-SD: a device that already has hubs but is off its Thread network
-// (hub gone, network changed) can only be reached by a phone over Bluetooth, and a phone that sees the pairing code
-// picks the transport itself. Over Bluetooth the phone gives the device its own Thread network.
-static bool matter_bridge_open_pairing_window_locked() {
-  auto &server = chip::Server::GetInstance();
-  auto &window = server.GetCommissioningWindowManager();
-  if (window.IsCommissioningWindowOpen())
-    return true;
-  const auto advertise = chip::CommissioningWindowAdvertisement::kAllSupported;
-  const bool opened =
-      window.OpenBasicCommissioningWindow(chip::System::Clock::Seconds32(PAIRING_WINDOW_S), advertise) == CHIP_NO_ERROR;
-  if (opened)
-    s_window_end_us = esp_timer_get_time() + static_cast<int64_t>(PAIRING_WINDOW_S) * 1000000;
-  return opened;
-}
-
-bool matter_bridge_open_pairing_window() {
-  if (!s_running)
-    return false;
-  lock::ScopedChipStackLock lock(portMAX_DELAY);
-  return matter_bridge_open_pairing_window_locked();
-}
-
-bool matter_bridge_close_pairing_window() {
-  if (!s_running)
-    return false;
-  lock::ScopedChipStackLock lock(portMAX_DELAY);
-  auto &window = chip::Server::GetInstance().GetCommissioningWindowManager();
-  window.CloseCommissioningWindow();
-  s_window_end_us = 0;
-  return !window.IsCommissioningWindowOpen();
 }

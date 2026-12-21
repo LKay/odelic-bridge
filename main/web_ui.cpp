@@ -73,8 +73,8 @@ static void append_qr_svg(esp_qrcode_handle_t qr, void *out) {
   svg += "\"/></svg>";
 }
 
-// The QR code and the pairing code are secrets of the pairing window: only /qr hands them out, and only while a
-// window is open or a phone is pairing. The page script fetches them then and removes them again afterwards.
+// The QR code and the pairing code are secrets of the pairing window. Pairing is always on, so the page script fetches
+// them from /qr when it loads, instead of them being part of the page itself.
 static std::string qr_html() {
   std::string p;
   const std::string payload = pairing_qr_payload();
@@ -92,11 +92,11 @@ static std::string qr_html() {
 static std::string pairing_html(const MatterStatus &status) {
   if (!status.running)
     return "<p>Pair once the lighting ID and a fixture are saved and the bridge has restarted.</p>";
-  // The page script fills the text, the progress line and the QR code; the countdown runs from data-left (seconds).
+  // Pairing is always on. The page script fills the progress line and the QR code.
   return "<p>Thread network: " + text::html_escape(matter_bridge_thread_info()) + "</p><p>Paired with " +
-         std::to_string(status.fabrics) + " hub(s). <span id=\"pairstate\" data-open=\"" + (status.active ? "1" : "0") +
-         "\" data-left=\"" + std::to_string(status.window_left_s) +
-         "\"></span></p><p id=\"pairmsg\"></p><div id=\"qrbox\"></div>";
+         std::to_string(status.fabrics) +
+         " hub(s). <span id=\"pairstate\" data-open=\"1\" data-left=\"0\"></span></p><p id=\"pairmsg\"></p>"
+         "<div id=\"qrbox\"></div>";
 }
 #endif  // Matter firmware (QR code and pairing code)
 
@@ -261,7 +261,7 @@ static PairingView pairing_view() {
   return {zigbee.active, zigbee.window_left_s, zigbee.message};
 #else
   const MatterStatus matter = matter_bridge_status();
-  return {matter.active, matter.window_left_s, matter.message};
+  return {true, 0, matter.message};  // pairing is always on
 #endif
 }
 
@@ -287,8 +287,6 @@ static esp_err_t status_handler(httpd_req_t *req) {
 #ifndef ODELIC_ZIGBEE  // the Zigbee firmware has no code or QR to hand out
 static esp_err_t qr_handler(httpd_req_t *req) {
   s_last_activity = esp_timer_get_time();
-  if (!matter_bridge_status().active)
-    return send_text(req, "403 Forbidden", "Pairing is off");
   if (heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) < MIN_PAGE_BLOCK_BYTES)
     return send_text(req, "503 Service Unavailable", "Low memory, try again in a moment");
   const std::string html = qr_html();
@@ -318,11 +316,11 @@ static esp_err_t pair_handler(httpd_req_t *req) {
 #endif
     return sent;
   }
-  const bool close = fields["action"] == "close";
 #ifdef ODELIC_ZIGBEE
+  const bool close = fields["action"] == "close";
   const bool changed = close ? zigbee_bridge_close_pairing_window() : zigbee_bridge_open_pairing_window();
 #else
-  const bool changed = close ? matter_bridge_close_pairing_window() : matter_bridge_open_pairing_window();
+  const bool changed = false;  // the Matter firmware has no button: pairing is always on
 #endif
   if (!changed)
     return send_text(req, "500 Internal Server Error", "The device could not change the pairing window");

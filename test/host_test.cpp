@@ -133,7 +133,7 @@ int main() {
   // The two page variants
   const std::string matter_page = form::page(saved, {true, "", "", "PAIRING"});
   assert(form::page(saved, {true, "", "", "P"}).find("id=\"unpair\"") == std::string::npos);  // done with 7 clicks
-  assert(matter_page.find("id=\"pair\"") != std::string::npos &&
+  assert(matter_page.find("id=\"pair\"") == std::string::npos &&  // Matter pairing is always on: no button
          matter_page.find("action=\"/pair\"") == std::string::npos);
   assert(matter_page.find("<h2>Matter pairing") != std::string::npos &&
          matter_page.find("name=\"mqtt_host\"") == std::string::npos);

@@ -247,8 +247,9 @@ if (tls) {
   tls.onchange = mqttFields;
   mqttFields();
 }
-// Matter pairing: the device reports progress through /status, which is polled only while pairing is on. The QR code
-// and pairing code come from /qr, which answers only while pairing is on, and are removed again afterwards.
+// Pairing: the device reports progress through /status. A page with a pairing button polls it while pairing is on. A
+// page with #qrbox (pairing is always on there) polls it always and fetches the QR code and the pairing code from /qr
+// once.
 const pairState = $('#pairstate'), pairButton = $('#pair'), pairMsg = $('#pairmsg'), qrBox = $('#qrbox');
 let pairLeft = pairState ? +pairState.dataset.left : 0, pairOpen = pairState ? pairState.dataset.open == '1' : false;
 let pairPoll = 0, qrShown = false;
@@ -261,7 +262,6 @@ function showPair() {
 }
 async function syncQr() {
   if (!qrBox) return;
-  if (!pairOpen) { qrBox.replaceChildren(); qrShown = false; return; }
   if (qrShown) return;
   qrShown = true;
   try {
@@ -278,13 +278,13 @@ async function pollPairing() {
   } catch (e) { pairMsg.textContent = 'The device did not answer, retrying...'; }
   showPair();
   syncQr();
-  if (!pairOpen && pairPoll) { clearInterval(pairPoll); pairPoll = 0; }
+  if (!pairOpen && !qrBox && pairPoll) { clearInterval(pairPoll); pairPoll = 0; }
 }
 function startPolling() { if (!pairPoll) pairPoll = setInterval(pollPairing, 2000); }
 if (pairState) {
   showPair();
   setInterval(() => { if (pairLeft > 0 && --pairLeft == 0) showPair(); }, 1000);
-  if (pairOpen) { pollPairing(); startPolling(); }
+  if (pairOpen || qrBox) { pollPairing(); startPolling(); }
 }
 if (pairButton) pairButton.onclick = async () => {
   pairButton.disabled = true;
@@ -456,9 +456,8 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
          "<p>To leave the Zigbee network: press the BOOT button 7 times quickly. The LED blinks 7 times and the "
          "device restarts.</p>";
   else if (state.matter_running && !state.mqtt)
-    p += "<button type=\"button\" id=\"pair\">Start pairing (10 minutes)</button><p id=\"pairnote\">The QR code and "
-         "pairing "
-         "code appear while pairing is on. Lights pause while a hub is pairing.</p>"
+    p += "<p id=\"pairnote\">Pairing is always on, so a hub can share this device at any time. The LED blinks until "
+         "the first hub is paired. Lights pause while a hub is pairing.</p>"
          "<p>To start over (new QR code, forget every hub): press the BOOT button 7 times quickly. The LED blinks 7 "
          "times and the device restarts.</p>";
 
