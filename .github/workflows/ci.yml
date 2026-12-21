@@ -1,0 +1,32 @@
+# The quality gate: formatting, linting, host tests and a build of every XIAO board and firmware. It runs for pull
+# requests into main and for every push to main, and it publishes nothing. Releases are made by release.yml.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      board:
+        description: Board preset from config/boards/, or "all" for the XIAO boards
+        default: all
+
+# A newer push to a pull request replaces the older run; runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      board: ${{ inputs.board || 'all' }}
+    # The builder image is stored in the GitHub Container Registry, so the jobs of the called workflow need this.
+    permissions:
+      contents: read
+      packages: write

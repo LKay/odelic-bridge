@@ -1,0 +1,7 @@
+# MQTT firmware only (added after sdkconfig.defaults, see scripts/build.sh): no Matter, no Thread, no Bluetooth peripheral.
+# The connection to a fixture, and one spare while a lost connection is being replaced.
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
+
+# MQTT over TLS to a broker with a public certificate (no CA pasted in the page) needs the built-in CA list.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y

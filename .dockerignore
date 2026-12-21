@@ -1,0 +1,9 @@
+build/
+dist/
+managed_components/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+.git/
+.idea/
+tmp/

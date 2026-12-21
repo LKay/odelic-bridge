@@ -1,0 +1,13 @@
+# Zigbee firmware: a Zigbee router next to the Odelic BLE client and the Wi-Fi web page. No Matter, no MQTT.
+# The Bluetooth host is started by the firmware itself, as in the MQTT firmware, and the phone-facing peripheral role
+# is not needed.
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2  # the connection to a fixture, and one spare
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="config/partitions.zigbee.csv"
+CONFIG_IEEE802154_ENABLED=y
+CONFIG_ZB_ENABLED=y
+# The SDK 2.x API. CONFIG_ZB_SDK_1xx (the 1.x compatibility layer) stays off.
+# Router (mains powered, relays for other Zigbee devices), not a sleepy end device or a coordinator.
+CONFIG_ZB_ZCZR=y
+# The SoC's own 802.15.4 radio, no external Zigbee radio co-processor.
+CONFIG_ZB_RADIO_NATIVE=y

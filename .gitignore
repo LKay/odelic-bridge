@@ -1,0 +1,24 @@
+# Firmware build (ESP-IDF)
+build/
+dist/
+managed_components/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+
+# Preview server
+__pycache__/
+
+# Agent skills. Skills installed from skills.sh are restored from skills-lock.json (`npx skills install`) and are not
+# committed. To keep a skill that is defined in this repository, un-ignore it by name below, for example:
+#   !.claude/skills/my-local-skill/
+.claude/skills/*
+.agents/skills/*
+.claude/settings.local.json
+
+# Private files
+local/
+captures/
+tmp/
+.idea/
+.DS_Store

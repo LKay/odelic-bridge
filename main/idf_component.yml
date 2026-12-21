@@ -1,0 +1,4 @@
+dependencies:
+  espressif/qrcode: "^0.2.0"
+  # MQTT firmware only in practice: nothing in the Matter firmware references it, so the linker drops it.
+  espressif/mqtt: "^1.2.0"

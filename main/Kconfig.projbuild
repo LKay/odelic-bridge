@@ -1,0 +1,64 @@
+menu "Odelic bridge"
+    config ODELIC_BUTTON_GPIO
+        int "Setup button GPIO (BOOT button)"
+        default 9 if IDF_TARGET_ESP32C6
+        default 28
+    config ODELIC_LED_GPIO
+        int "Status LED GPIO (-1 to disable)"
+        range -1 30
+        default 15 if IDF_TARGET_ESP32C6
+        default 27
+        help
+            The default is the user LED of the Seeed Studio XIAO ESP32C5 or C6. Board presets
+            are in config/boards.
+    config ODELIC_LED_ACTIVE_LOW
+        bool "Status LED lights when the pin is low"
+        default y
+    config ODELIC_RF_SWITCH_POWER_GPIO
+        int "Antenna switch power GPIO, active low (-1 if none)"
+        range -1 30
+        default -1
+    config ODELIC_ANTENNA_SELECT_GPIO
+        int "Antenna select GPIO (-1 if none)"
+        range -1 30
+        default -1
+    config ODELIC_EXTERNAL_ANTENNA
+        bool "Use the external antenna (boards with an antenna switch)"
+        default n
+    config ODELIC_HOTSPOT_PASSWORD
+        string "Setup hotspot Wi-Fi password (8-63 characters)"
+        default "odeliclight"
+        help
+            The default is public, so anyone in range of the setup hotspot can join it.
+
+    config ODELIC_STATE_POLL_MS
+        int "How often each fixture's state is read, in milliseconds"
+        range 250 60000
+        default 500
+        help
+            The fixtures cannot announce changes, so a change made with the Odelic remote or app is only noticed at the
+            next read. A smaller value shows it sooner, but every read takes about 0.2 s of radio time per fixture,
+            shared with Wi-Fi and, in the Matter firmware, Thread. The default of 500 shows a change made with the remote
+            within about a second; raise it if Wi-Fi or Thread suffers.
+
+    config ODELIC_BLE_RELEASE_AFTER_S
+        int "Seconds without activity before the Bluetooth connection to the fixtures is released (0 = keep it open)"
+        range 0 3600
+        default 0
+        help
+            The bridge keeps one Bluetooth connection, to one fixture, and controls every fixture through the
+            fixtures' mesh. Fixtures refused new connections while another controller held them, so a second bridge or the
+            Odelic app can use another fixture while this one is connected; with three fixtures, up to three
+            controllers can share them.
+            Set this above 0 to let go of the connection when it has been idle for that long. The bridge then reconnects
+            to read the fixtures every ODELIC_BLE_RELEASED_POLL_S seconds and whenever a command arrives, which lets
+            more controllers share the same fixtures at the cost of slower commands (the reconnection takes a few
+            seconds) and slower noticing of changes made with a remote.
+
+    config ODELIC_BLE_RELEASED_POLL_S
+        int "While the connection is released, seconds between reconnections to read the fixtures"
+        range 5 3600
+        default 30
+        depends on ODELIC_BLE_RELEASE_AFTER_S > 0
+
+endmenu

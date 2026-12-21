@@ -1,0 +1,183 @@
+# Quality gates, tests and the firmware builds. Called by ci.yml (pull requests and main) and release.yml. It publishes
+# nothing: the firmware is only uploaded as workflow artifacts.
+name: build
+
+on:
+  workflow_call:
+    inputs:
+      board:
+        description: Board preset from config/boards/, or "all" for the XIAO boards
+        type: string
+        default: all
+      version:
+        description: Firmware version to build in; empty uses version.txt
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    name: Formatting
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: clang-format
+        run: |
+          pipx run --spec clang-format==18.1.3 clang-format --dry-run -Werror -style=file \
+            main/*.cpp main/*.h test/*.cpp preview/*.cpp
+
+  lint:
+    name: Script lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck --severity=warning scripts/*.sh test/*.sh
+      - name: Python syntax
+        run: python3 -m py_compile preview/serve.py
+      - name: Release version rules
+        env:
+          GIT_CLIFF: pipx run --spec git-cliff==2.14.2 git-cliff
+        run: bash test/release_version_test.sh
+
+  test:
+    name: Tests (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    env:
+      CXX: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tests with sanitizers
+        run: |
+          "$CXX" -std=gnu++17 -Wall -Wextra -Werror -fsanitize=address,undefined test/host_test.cpp -o /tmp/host_test
+          /tmp/host_test
+      - name: Web page preview
+        run: |
+          "$CXX" -std=gnu++17 -Wall -Wextra -Werror -Imain preview/render.cpp -o /tmp/render
+          python3 preview/serve.py --port 8765 &
+          server=$!
+          curl --silent --fail --retry 30 --retry-delay 2 --retry-connrefused http://localhost:8765/ > /tmp/page.html
+          kill "$server"
+          grep -q "Save and restart" /tmp/page.html
+
+  boards:
+    name: List boards
+    runs-on: ubuntu-24.04
+    outputs:
+      boards: ${{ steps.list.outputs.boards }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        working-directory: config/boards
+        env:
+          BOARD: ${{ inputs.board }}
+        run: |
+          if [ "$BOARD" = all ]; then
+            # Only the XIAO boards are built in CI and for releases, to save build time. The DevKit presets still
+            # build locally, and a single one can be built here by name (workflow_dispatch of ci).
+            files=(xiao_*.defaults)
+          elif [[ $BOARD =~ ^[a-z0-9_]+$ && -f $BOARD.defaults ]]; then
+            files=("$BOARD.defaults")
+          else
+            echo "Unknown board" >&2
+            exit 1
+          fi
+          echo "boards=$(printf '%s\n' "${files[@]%.defaults}" | jq -Rsc 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
+
+  builder:
+    name: Builder image
+    needs: [format, lint, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.names.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      # The tag follows the content of docker/Dockerfile.builder. Registry names must be lower case.
+      - id: names
+        env:
+          HASH: ${{ hashFiles('docker/Dockerfile.builder') }}
+        run: |
+          base="ghcr.io/${GITHUB_REPOSITORY,,}/builder"
+          echo "image=$base:$HASH" >> "$GITHUB_OUTPUT"
+          echo "cache=$base:buildcache" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Look for an existing image
+        id: existing
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}
+        run: |
+          if docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Reusing $IMAGE"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Free disk space
+        if: steps.existing.outputs.found != 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@v3
+        if: steps.existing.outputs.found != 'true'
+      - name: Build and push, reusing cached layers
+        if: steps.existing.outputs.found != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.builder
+          push: true
+          provenance: false
+          tags: ${{ steps.names.outputs.image }}
+          cache-from: type=registry,ref=${{ steps.names.outputs.cache }}
+          cache-to: type=registry,ref=${{ steps.names.outputs.cache }},mode=max
+
+  build:
+    name: Build ${{ matrix.flavor }} ${{ matrix.board }}
+    needs: [builder, boards]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.boards.outputs.boards) }}
+        flavor: [matter, mqtt, zigbee]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Downloads the prepared builder image; only the firmware is compiled here.
+      - name: Build firmware
+        env:
+          BOARD: ${{ matrix.board }}
+          FLAVOR: ${{ matrix.flavor }}
+          BUILDER_IMAGE: ${{ needs.builder.outputs.image }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          docker build --progress=plain -f docker/Dockerfile --build-arg "BUILDER_IMAGE=$BUILDER_IMAGE" \
+            --build-arg "BOARD=$BOARD" --build-arg "OPTIONS=FLAVOR=$FLAVOR" --build-arg "VERSION=$VERSION" \
+            --output dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: odelic-${{ matrix.flavor }}-${{ matrix.board }}
+          path: dist/odelic-${{ matrix.flavor }}-${{ matrix.board }}*
+          if-no-files-found: error

@@ -1,0 +1,39 @@
+# Settings shared by all firmwares (Matter, MQTT and Zigbee). The chip and pins come from config/boards/<board>.defaults
+# and the firmware flavour from config/sdkconfig.<flavour>.defaults (see scripts/build.sh). This file stays in the
+# project root: esp-matter's CMake loads it from there.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# One large app partition, no OTA. All firmwares use the same nvs, phy_init and factory partitions (the Zigbee
+# firmware's partitions.zigbee.csv only replaces the last 24 KB), so a switch between them keeps the NVS settings.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="config/partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0xC000
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# BLE central connection to the fixtures: one connection to one fixture reaches them all through the mesh (main/ble_share.h)
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_EXT_ADV=n
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_GATT_CLIENT=y
+CONFIG_BT_NIMBLE_GATT_MAX_PROCS=12
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_HCI_EVT_BUF_SIZE=70
+CONFIG_BT_NIMBLE_ENABLE_CONN_REATTEMPT=n
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# The application drives Wi-Fi directly (setup mode and web page).
+# Smaller Wi-Fi buffers and no IRAM optimisations, to fit next to the bridge and BLE
+# The web page is about 6 KB, so a small pool is enough. The Wi-Fi block-ack window (6 by default) must stay at most
+# twice the static RX count and at most the dynamic RX count.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=3
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+# Wi-Fi sleep code stays in flash: IRAM and heap share the same RAM.
+CONFIG_ESP_WIFI_SLP_IRAM_OPT=n
+# Two TCP segments in flight per connection: enough for a settings page, and it leaves RAM for Matter.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=2880
+CONFIG_LWIP_TCP_WND_DEFAULT=2880
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y

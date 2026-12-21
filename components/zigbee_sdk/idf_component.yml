@@ -1,0 +1,4 @@
+dependencies:
+  # Zigbee router stack with the "ezb_" core API (v2.x), the only line that supports the ESP32-C5 as well as the
+  # ESP32-C6. Espressif recommends ESP-IDF 5.5; the builder image uses ESP-IDF 6.0, which is untested with it.
+  espressif/esp-zigbee-lib: "^2.1.1"

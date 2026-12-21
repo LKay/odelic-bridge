@@ -1,0 +1,195 @@
+# Makes a release. Started by hand (Actions > release > Run workflow) on the main branch.
+#
+# 1. prepare: decides the next version from the Conventional Commits since the last release (scripts/release-version.sh,
+#    rules in .github/cliff.toml) and writes the release notes for it.
+# 2. build: the same quality gates and builds as ci.yml, every XIAO board and firmware, with that version built in.
+# 3. publish: only when everything passed, and not for a dry run. It commits the new version.txt (and CHANGELOG.md for
+#    a final release) to main, tags that commit, and creates the GitHub release with every file from dist/.
+#
+# A final release is X.Y.Z; a pre-release is X.Y.Z-rc.N and is marked as a pre-release on GitHub. Nothing is pushed
+# before every build has passed, so a failed run leaves no tag and no commit. Run it again once the cause is fixed.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      type:
+        description: Final release, or a pre-release (X.Y.Z-rc.N)
+        type: choice
+        options: [release, prerelease]
+        default: release
+      bump:
+        description: auto takes the bump from the commit messages; the others force it
+        type: choice
+        options: [auto, major, minor, patch]
+        default: auto
+      dry_run:
+        description: Decide the version and build everything, but publish nothing
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GIT_CLIFF_VERSION: "2.14.2"
+
+jobs:
+  prepare:
+    name: Decide the version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      sha: ${{ github.sha }}
+    steps:
+      - name: Releases are made from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow on the main branch, not on ${GITHUB_REF_NAME}."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the history and the tags decide the version
+      - name: Install git-cliff
+        run: pipx install "git-cliff==$GIT_CLIFF_VERSION"
+      - name: Next version
+        id: version
+        env:
+          TYPE: ${{ inputs.type }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          version=$(scripts/release-version.sh "$TYPE" "$BUMP")
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::The tag v$version already exists."
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$([ "$TYPE" = prerelease ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: git-cliff --config .github/cliff.toml --unreleased --tag "v$VERSION" --strip header --output release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+      - name: Summary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          {
+            echo "## Release v$VERSION"
+            echo
+            [ "$DRY_RUN" = true ] && echo "Dry run: everything is built, nothing is published." && echo
+            cat release-notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build
+    needs: prepare
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+    permissions:
+      contents: read
+      packages: write
+
+  publish:
+    name: Publish ${{ needs.prepare.outputs.tag }}
+    needs: [prepare, build]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    # The signing key is a secret of this environment, which only the main branch may use (Settings > Environments).
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+      # Signing is optional: with the environment secret RELEASE_GPG_PRIVATE_KEY (an armored private key without a
+      # passphrase) the commit and the tag are signed with it; otherwise they come from github-actions[bot], unsigned.
+      HAS_SIGNING_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY != '' }}
+    steps:
+      # The commit the version was decided on and the firmware was built from. If main has moved since, the push
+      # below is refused and nothing is published.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: .release
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: odelic-*
+          path: dist
+          merge-multiple: true
+      - name: Install git-cliff
+        if: ${{ needs.prepare.outputs.prerelease != 'true' }}
+        run: pipx install "git-cliff==$GIT_CLIFF_VERSION"
+      - name: Git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Import the signing key
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+        run: |
+          printf '%s' "$SIGNING_KEY" | gpg --batch --import
+          key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
+          uid=$(gpg --list-secret-keys --with-colons | awk -F: '/^uid/ {print $10; exit}')
+          email=${uid#*<}
+          git config user.name "${uid%% <*}"
+          git config user.email "${email%>*}"
+          git config user.signingkey "$key"
+          git config commit.gpgsign true
+          git config tag.gpgsign true
+      - name: Commit the version
+        run: |
+          printf '%s\n' "$VERSION" > version.txt
+          # A final release also updates CHANGELOG.md; a pre-release only changes the version.
+          if [ "$PRERELEASE" != true ]; then
+            if [ -f CHANGELOG.md ]; then
+              git-cliff --config .github/cliff.toml --unreleased --tag "$TAG" --prepend CHANGELOG.md
+            else
+              git-cliff --config .github/cliff.toml --unreleased --tag "$TAG" --output CHANGELOG.md
+            fi
+            git add CHANGELOG.md
+          fi
+          git add version.txt
+          git commit -m "chore(release): $TAG"
+      - name: Tag and push
+        run: |
+          git tag -a "$TAG" -m "$TAG"
+          # One atomic push of the commit and the tag; it fails, and nothing is published, if main has moved on.
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+      - name: Create the release
+        run: |
+          {
+            cat .release/release-notes.md
+            echo
+            echo "### Flashing"
+            echo
+            echo "Each board and firmware has \`odelic-<firmware>-<board>.bin\` (first install, written at \`0x0\`; it also"
+            echo "erases the saved settings) and \`odelic-<firmware>-<board>-update.bin\` (an update, written at \`0x20000\`; it"
+            echo "keeps the settings). \`SHA256SUMS\` lists the checksums. The README explains how to flash and set up."
+          } > release-body.md
+          (cd dist && sha256sum odelic-* > SHA256SUMS)
+          flag=--latest
+          [ "$PRERELEASE" = true ] && flag=--prerelease
+          gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file release-body.md "$flag"

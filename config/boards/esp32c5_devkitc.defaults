@@ -1,0 +1,5 @@
+# Espressif ESP32-C5-DevKitC-1
+CONFIG_IDF_TARGET="esp32c5"
+CONFIG_ODELIC_BUTTON_GPIO=28
+# The on-board LED is an addressable RGB LED, which the status LED driver does not support.
+CONFIG_ODELIC_LED_GPIO=-1
