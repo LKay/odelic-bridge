@@ -1,5 +1,8 @@
 # Odelic bridge for ESP32-C5 / C6 (Matter, Zigbee or MQTT)
 
+The story of how this project came about is in the blog post
+[I taught my Bluetooth-only lights to speak Matter, Zigbee and MQTT](https://dev.to/lkay/i-taught-my-bluetooth-only-lights-to-speak-matter-zigbee-and-mqtt-2aio).
+
 Firmware that turns an ESP32-C5 or ESP32-C6 into a bridge between your smart home and Odelic Connected Lighting
 fixtures, which are controlled over Bluetooth LE. There are three firmwares to choose from; they share the Bluetooth
 side and the web page used for configuration:
