@@ -163,18 +163,32 @@ while the release was building, the push is refused and nothing is published; ru
 
 **One-time repository setup**
 - Actions enabled. The workflows ask for the permissions they need (`contents: write` only in the publish job).
-- A GitHub environment named `release`, limited to the `main` branch, holding the signing key (next section). The
-  publish job runs in it.
+- A GitHub environment named `release`, limited to the `main` branch, holding the signing key and the deploy key (next
+  sections). The publish job runs in it.
 - Rulesets for `main` and for the `v*` tags (below). They need GitHub Pro, Team or Enterprise for a private repository,
   or a public one.
+
+### Deploy key for pushing to `main`
+The publish job pushes the release commit and the tag over SSH with a deploy key that has write access; the rulesets
+let deploy keys bypass their rules. Create it once:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C "odelic-bridge release" -f /tmp/release_deploy_key
+gh repo deploy-key add /tmp/release_deploy_key.pub -R LKay/odelic-bridge --allow-write -t "release workflow"
+gh secret set RELEASE_DEPLOY_KEY --env release -R LKay/odelic-bridge < /tmp/release_deploy_key
+rm /tmp/release_deploy_key /tmp/release_deploy_key.pub
+```
+
+A push with a deploy key starts workflows (one with the workflow token does not), so the release commit message ends
+with `[skip ci]`.
 
 ### Rulesets
 `.github/rulesets/` holds the rules as importable files. `main.json` blocks deleting `main` and force-pushes to it,
 requires linear history and signed commits, and requires pull requests that are squash-merged (no approval count, since
 there is one maintainer). `release-tags.json` lets only the bypass list create, move or delete `v*` tags. In both,
-repository admins and the GitHub Actions app may bypass the rules, so that the release workflow can push the release
-commit and its tag to `main`. (The app's id, 15368, was not checked against the API; if the import refuses it, add the
-GitHub Actions app to the bypass list in the settings by hand.)
+repository admins and deploy keys may bypass the rules, so that the release workflow can push the release commit and its
+tag to `main`. The workflow token (`github-actions[bot]`) cannot be given a bypass, which is why the workflow pushes
+with a deploy key (next section).
 
 Apply them with `gh api -X POST repos/LKay/odelic-bridge/rulesets --input .github/rulesets/main.json`, and the same for
 `release-tags.json`, or import them in Settings > Rules > Rulesets. Required status checks are not in the file on
