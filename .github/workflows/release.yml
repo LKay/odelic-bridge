@@ -110,7 +110,8 @@ jobs:
     needs: [prepare, build]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-24.04
-    # The signing key is a secret of this environment, which only the main branch may use (Settings > Environments).
+    # The signing key and the deploy key are secrets of this environment, which only the main branch may use (Settings >
+    # Environments).
     environment: release
     permissions:
       contents: write
@@ -125,10 +126,13 @@ jobs:
     steps:
       # The commit the version was decided on and the firmware was built from. If main has moved since, the push
       # below is refused and nothing is published.
+      # The push goes out over SSH with the deploy key, which the ruleset on main lets bypass the pull request rule; the
+      # workflow token (github-actions[bot]) cannot. Pushes made with a deploy key do start workflows, hence [skip ci].
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - uses: actions/download-artifact@v4
         with:
           name: release-notes
