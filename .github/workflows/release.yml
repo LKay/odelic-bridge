@@ -48,6 +48,11 @@ jobs:
       prerelease: ${{ steps.version.outputs.prerelease }}
       sha: ${{ github.sha }}
     steps:
+      - name: Only the owner releases
+        if: github.actor != github.repository_owner || github.triggering_actor != github.repository_owner
+        run: |
+          echo "::error::Only ${GITHUB_REPOSITORY_OWNER} can make a release."
+          exit 1
       - name: Releases are made from main
         if: github.ref != 'refs/heads/main'
         run: |
