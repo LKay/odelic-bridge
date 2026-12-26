@@ -130,7 +130,7 @@ npx skills add <repository> --skill <name> -a claude-code -y   # add one; commit
 
 ## Releasing
 Releases are made by the **release** workflow (Actions > release > Run workflow, on `main`). Nothing is bumped or
-tagged by hand.
+tagged by hand. Only the repository owner can run it.
 
 **What you choose**
 - **type:** `release` makes a final release, version `X.Y.Z`. `prerelease` makes a release candidate, `X.Y.Z-rc.N`,

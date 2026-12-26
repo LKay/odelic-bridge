@@ -206,16 +206,13 @@ cannot contain spaces with Docker; for one that does, build without Docker and q
 The XIAO presets send the log to the native USB port (USB Serial/JTAG).
 
 ### On GitHub
-Two workflows in [.github/workflows/](.github/workflows/) build and release the firmware:
+The workflow in [.github/workflows/](.github/workflows/) checks and builds the firmware:
 
 - **ci** runs for every pull request into `main` and every push to `main`. It checks formatting (clang-format 18.1.3),
   runs shellcheck and the host tests, and builds every XIAO board and firmware, with the firmware as workflow
   artifacts. The DevKit presets are not built there, to save build time; they build locally. It publishes nothing. The
   first run builds the builder image (kept in the GitHub Container Registry, reused until `docker/Dockerfile.builder`
   changes), which takes a long time.
-- **release** is started by hand (Actions > release > Run workflow). It picks the next version from the commit
-  messages, builds everything, and only if every build passed commits the new version, tags it and creates the GitHub
-  release with the flashable files and a changelog. See [CONTRIBUTING.md](.github/CONTRIBUTING.md#releasing).
 
 Artifacts of a public repository can be downloaded by others, so never add real credentials to presets.
 
@@ -435,7 +432,7 @@ Use it only on a network whose users you trust, and never commit real IDs, passw
 
 ## Development
 See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for the tools to install, the development loop, commit rules (Conventional
-Commits, signed), agent skills, how to add a board or firmware, and how to release.
+Commits, signed), agent skills, and how to add a board or firmware.
 
 ### Preview the web page without a board
 Needs Python 3 and a C++17 compiler.
